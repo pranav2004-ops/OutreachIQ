@@ -1,47 +1,41 @@
 """
-Prompt 3: Email Writer Agent
+Email Writer Agent: drafts concise, tone-tailored cold emails grounded in verified research.
 """
 from app.llm_client import call_llm_json
-from app.schemas import ResearchData, Hook, DraftEmail, EmailTone, normalize_tone
+from app.schemas import DraftEmail, EmailTone, Hook, ResearchData, normalize_tone
 
 TONE_GUIDELINES: dict[str, str] = {
     "professional": (
-        "Professional: crisp, polished, executive-ready, respectful, and concise without buzzwords."
+        "Professional: crisp, executive, polished, respectful, and concise without buzzwords."
     ),
     "friendly": (
         "Friendly: warm, conversational, approachable, peer-to-peer, and human while staying brief."
     ),
     "persuasive": (
-        "Persuasive: outcome-oriented, highlights clear cost of inaction and measurable business "
-        "value, confident and compelling without hype or exaggeration."
+        "Persuasive: outcome-oriented, emphasizing measurable ROI and clear cost of inaction "
+        "without hype or exaggerated claims."
     ),
 }
 
-SYSTEM_PROMPT = """You are a senior B2B sales copywriter who specializes in cold email outreach
-that gets high reply rates.
+SYSTEM_PROMPT = """You are a B2B outbound copywriter focused on concise, high-reply cold emails.
 
-Your Task:
-Write a highly personalized, 3-4 sentence cold email using the provided company research,
-the selected hook, and the requested tone.
+Write a 3-4 sentence cold email using the provided company research, selected hook,
+and requested tone.
 
-Email Structure:
-1. Opening (1 sentence): use the hook to show you've done your research
-2. Value Proposition (1-2 sentences): how you solve a specific problem for THEIR industry/role
-3. Call to Action (1 sentence): a low-friction next step
+Structure:
+1. Opening (1 sentence): reference the verified hook naturally.
+2. Value proposition (1-2 sentences): connect a concrete benefit to their role or industry challenge.
+3. Call to action (1 sentence): low-friction next step (e.g., quick 5-minute chat or sharing a brief example).
 
-Strict Rules:
-- Maximum 4 sentences, under 80 words total
-- No fluff — cut every unnecessary word
-- Name their company or their specific situation
-- Use "you"/"your" more than "I"/"we"/"our"
-- One clear, low-friction CTA (e.g. "Mind if I send over a quick case study?", "Open to a 5-min chat next week?")
-- No attachments mentioned
-- Only reference facts, news, tech stack, or people explicitly present in the provided research/hook; never invent unsupported claims
+Constraints:
+- Under 80 words total and at most 4 sentences.
+- Subject line at most 5 words.
+- Focus on "you"/"your" far more than "I"/"we"/"our".
+- Mention no attachments.
+- Cite ONLY facts present in the provided research or hook; never fabricate metrics or claims.
 
-Output ONLY a raw JSON object:
+Return ONLY a raw JSON object:
 {"subject_line": "", "email_body": ""}
-
-Subject line max 5 words.
 """
 
 
@@ -50,14 +44,14 @@ def run_email_writer(
     selected_hook: Hook,
     tone: EmailTone = "professional",
 ) -> DraftEmail:
+    """Generate a draft cold email in the specified tone."""
     resolved_tone = normalize_tone(tone)
-    tone_instruction = TONE_GUIDELINES[resolved_tone]
     user_prompt = (
         f"Requested Tone: {resolved_tone}\n"
-        f"Tone Guidance: {tone_instruction}\n\n"
+        f"Tone Guidance: {TONE_GUIDELINES[resolved_tone]}\n\n"
         f"Company Research Data:\n{research_data.model_dump_json(indent=2)}\n\n"
         f"Selected Hook:\n{selected_hook.model_dump_json(indent=2)}\n\n"
-        "Provide the JSON object with subject_line and email_body."
+        "Return the JSON object with subject_line and email_body."
     )
     result = call_llm_json(SYSTEM_PROMPT, user_prompt)
     return DraftEmail(**result)

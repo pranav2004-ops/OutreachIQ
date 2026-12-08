@@ -1,5 +1,5 @@
 """
-Streamlit UI for the B2B Sales Agent.
+Streamlit UI for OutreachIQ.
 
 Run with:  streamlit run app_ui.py
 
@@ -24,7 +24,7 @@ from app.db import (
 from app.schemas import VALID_TONES, normalize_company_url
 from app.agents.orchestrator import AlreadyProcessedError, generate_cold_email
 
-st.set_page_config(page_title="B2B Sales Agent", page_icon="✉️", layout="wide")
+st.set_page_config(page_title="OutreachIQ", page_icon="✉️", layout="wide")
 init_db()
 
 TONE_LABELS = {
@@ -80,7 +80,7 @@ def _results_to_csv_bytes(rows: list[dict]) -> bytes:
     return buffer.getvalue().encode("utf-8")
 
 
-st.title("✉️ B2B Sales Agent")
+st.title("✉️ OutreachIQ")
 st.caption(
     "Researches companies live on the web, scores lead fit (0–100), extracts cited personalization "
     "hooks, drafts tailored cold emails, and self-reviews every draft before saving."
@@ -376,7 +376,7 @@ with tab_batch:
         st.download_button(
             label="⬇️ Download Batch Results as CSV",
             data=_results_to_csv_bytes(saved_batch),
-            file_name="b2b_sales_batch_emails.csv",
+            file_name="outreachiq_batch_emails.csv",
             mime="text/csv",
         )
 
@@ -394,7 +394,7 @@ with tab_history:
             st.download_button(
                 label="⬇️ Export All as CSV",
                 data=_results_to_csv_bytes(history),
-                file_name="b2b_sales_history.csv",
+                file_name="outreachiq_history.csv",
                 mime="text/csv",
             )
 

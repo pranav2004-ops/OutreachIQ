@@ -1,36 +1,30 @@
 """
-Prompt 4: Email Reviewer/Refiner Agent
+Email Reviewer Agent: evaluates drafts against quality, tone, and factual grounding checks.
 """
 from app.llm_client import call_llm_json
-from app.schemas import ResearchData, DraftEmail, ReviewResult, EmailTone, normalize_tone
+from app.schemas import DraftEmail, EmailTone, ResearchData, ReviewResult, normalize_tone
 
-SYSTEM_PROMPT = """You are a strict sales email critic who ensures every email meets the highest
-standards for reply rates.
+SYSTEM_PROMPT = """You are a strict outbound email reviewer responsible for quality, tone, and accuracy.
 
-Your Task:
-Review the drafted email against these pass/fail criteria. If it fails ANY criterion, rewrite
-it immediately using the original research data to make it stronger while preserving the requested tone.
+Inspect the draft against all six criteria. If any criterion fails, rewrite the email immediately
+using only verified facts from the research data while preserving the requested tone.
 
-Evaluation Criteria:
-1. Personalization Check: FAIL if it contains no specific fact about the target company (name alone doesn't count)
-2. Brevity Check: FAIL if the email is over 80 words or contains filler
-3. "You/Your" Ratio: FAIL if "you"/"your" isn't used at least 3x more than "I"/"we"/"our"
-4. Value Clarity: FAIL if the benefit to the recipient is vague ("help you grow", "increase efficiency")
-5. CTA Specificity: FAIL if the CTA is vague ("let me know if interested") or high-friction ("schedule a demo now")
-6. Factual Grounding & Tone: FAIL if it makes claims unsupported by the Original Research Data or clashes with the requested tone
+Criteria:
+1. Personalization: must reference a concrete company fact beyond just the company name.
+2. Brevity: must stay under 80 words with zero filler.
+3. Recipient focus: "you"/"your" must substantially outnumber "I"/"we"/"our".
+4. Clear value: benefit must be concrete, not vague buzzwords.
+5. Low-friction CTA: must propose a specific, easy next step.
+6. Grounding & tone: zero unsupported claims beyond Original Research Data, and must match Requested Tone.
 
-If it fails any criterion, rewrite it immediately, fixing every failure point, using only facts in
-the original research and matching the requested tone. If it passes all criteria, return it unchanged
-with review_result "PASS".
-
-Output ONLY a raw JSON object:
+Return ONLY a raw JSON object:
 {
   "review_result": "PASS" or "FAIL",
-  "feedback": ["specific issue 1", "specific issue 2"],
+  "feedback": ["issue 1", "issue 2"],
   "final_email": {"subject_line": "", "email_body": ""}
 }
 
-If PASS, feedback should be an empty array.
+When all criteria pass, set "review_result" to "PASS", "feedback" to [], and keep the email unchanged.
 """
 
 
@@ -39,12 +33,13 @@ def run_email_reviewer(
     draft_email: DraftEmail,
     tone: EmailTone = "professional",
 ) -> ReviewResult:
+    """Evaluate a drafted email and rewrite it if any quality check fails."""
     resolved_tone = normalize_tone(tone)
     user_prompt = (
         f"Requested Tone: {resolved_tone}\n\n"
         f"Original Research Data:\n{research_data.model_dump_json(indent=2)}\n\n"
         f"Drafted Email:\n{draft_email.model_dump_json(indent=2)}\n\n"
-        "Provide the review result and final email in JSON format."
+        "Return the review_result, feedback, and final_email as JSON."
     )
     result = call_llm_json(SYSTEM_PROMPT, user_prompt)
     return ReviewResult(**result)

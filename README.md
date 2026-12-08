@@ -1,4 +1,4 @@
-# B2B Sales Agent — Multi-Agent Cold Email Generator
+# OutreachIQ — Multi-Agent B2B Sales Email Generator
 
 An AI multi-agent pipeline that researches a company and produces a highly personalized,
 review-passed cold outreach email. Built around 5 cooperating agents:
@@ -29,7 +29,8 @@ review-passed cold outreach email. Built around 5 cooperating agents:
 ## Setup
 
 ```bash
-cd B2B-Sales-Agent-main
+git clone https://github.com/pranav2004-ops/OutreachIQ.git
+cd OutreachIQ
 python -m venv venv
 # Windows PowerShell:
 .\venv\Scripts\Activate.ps1
@@ -101,7 +102,7 @@ Returns dashboard summary metrics (`total_companies_researched`, `total_emails_g
 Lists saved lead and email history (optional `?company_name=` filter and `?limit=`).
 
 ### `GET /leads/export`
-Downloads saved generated emails and lead scores as `generated_emails.csv`.
+Downloads saved generated emails and lead scores as `outreachiq_emails.csv`.
 
 ### `GET /leads/{record_id}`
 Retrieves a single saved email and lead research record.
@@ -123,7 +124,7 @@ Removes a company from the dedupe ledger and saved history so it can be re-run c
 ## File structure
 
 ```
-B2B-Sales-Agent-main/
+OutreachIQ/
 ├── app/
 │   ├── main.py            FastAPI app + endpoints
 │   ├── config.py          env var loading
@@ -143,6 +144,7 @@ B2B-Sales-Agent-main/
 ├── tests/
 │   ├── test_b2b_sales_agent.py  Offline unit & API tests
 │   └── test_example.py          Live Webflow end-to-end script
+├── LICENSE
 ├── requirements.txt
 ├── .env.example
 └── README.md

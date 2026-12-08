@@ -1,44 +1,36 @@
 """
-Prompt 2: Hook Extractor Agent
+Hook Extractor Agent: identifies 3 grounded personalization hooks linked to source URLs.
 """
 import re
 from typing import Optional
 
 from app.llm_client import call_llm_json
-from app.schemas import ResearchData, Hook
+from app.schemas import Hook, ResearchData
 
-SYSTEM_PROMPT = """You are an expert B2B sales strategist who crafts compelling outreach messages.
+SYSTEM_PROMPT = """You are a B2B outbound strategist specializing in evidence-based outreach angles.
 
-Your Task:
-Based on the company research provided, identify the THREE most powerful personalization hooks
-to use in a cold email.
+Analyze the provided company research and produce THREE concrete personalization hooks
+suitable for opening a cold email.
 
-What Makes a Good Hook:
-1. Recency: something from the last 2-3 months (funding, product launch, new hire)
-2. Relevance: connected to a challenge a product/service could plausibly solve
-3. Specificity: concrete and factual, not generic praise
+Hook Quality Standards:
+- Grounded: every detail must come directly from the provided research JSON.
+- Specific: cite real announcements, funding, hires, tech stack, or industry pain points.
+- Relevant: tie each observation to a realistic business challenge.
+- Citation-backed: set "source_url" to the best matching URL from research_data.sources_used
+  (or null if sources_used is empty). Never invent URLs.
 
-Examples of Good Hooks:
-- "Congrats on your $10M Series A led by Sequoia—exciting times!"
-- "I noticed you recently hired a new VP of Sales—are you scaling your outbound efforts?"
-- "Love the new AI feature you launched last month—how's the adoption been?"
-
-Examples of Bad Hooks (avoid):
-- "I love what you're doing at [Company]"
-- "Your website looks great"
-- "I've been following your company for a while"
-
-Important Rules:
-- Every hook MUST be backed by the research data provided — never invent a fact
-- If "Information not found" appears for news/funding/hires, do not fabricate a hook about it
-- If there is no major news, use an industry-specific challenge or the tech stack as a hook instead
-- For "source_url", copy the most relevant URL from research_data.sources_used (or null if sources_used is empty)
-
-Output ONLY a raw JSON array of exactly 3 objects:
+Return ONLY a JSON array of 3 objects:
 [
-  {"hook": "", "source": "", "source_url": "", "relevance": ""}
+  {"hook": "", "source": "", "source_url": null, "relevance": ""}
 ]
 """
+
+_PRIORITY_BUCKETS: list[tuple[str, ...]] = [
+    ("funding", "raised", "series", "seed", "valuation", "round"),
+    ("launch", "released", "shipped", "feature", "product", "announced"),
+    ("hire", "hired", "joins", "appointed", "vp", "cto", "ceo"),
+    ("stack", "aws", "python", "react", "salesforce", "technology", "tech"),
+]
 
 
 def _resolve_hook_source_url(
@@ -47,79 +39,83 @@ def _resolve_hook_source_url(
     candidate_url: Optional[str],
     sources_used: list[str],
 ) -> Optional[str]:
-    """Ensure hook source_url is grounded in actual URLs returned by search."""
+    """Guarantee that source_url is always a verified URL from sources_used."""
     if not sources_used:
         return None
 
     if candidate_url and candidate_url.strip() in sources_used:
         return candidate_url.strip()
 
-    # Check if the LLM placed a verified URL inside the `source` field.
     for url in sources_used:
         if url in (source_text or ""):
             return url
 
-    # Match hook keywords against URL path/host tokens to pick the closest source.
     tokens = set(re.findall(r"[a-z0-9]{4,}", f"{hook_text} {source_text}".lower()))
     best_url = sources_used[0]
-    best_overlap = -1
+    best_score = -1
     for url in sources_used:
         url_tokens = set(re.findall(r"[a-z0-9]{3,}", url.lower()))
         overlap = len(tokens & url_tokens)
-        if overlap > best_overlap:
-            best_overlap = overlap
+        if overlap > best_score:
+            best_score = overlap
             best_url = url
     return best_url
 
 
 def _fallback_hooks(research_data: ResearchData) -> list[Hook]:
-    """Create a grounded fallback hook if the LLM returns no valid hook objects."""
-    first_source = research_data.sources_used[0] if research_data.sources_used else None
+    """Build a verified fallback hook when the model returns no usable hook items."""
+    primary_url = research_data.sources_used[0] if research_data.sources_used else None
     if research_data.recent_news:
         return [
             Hook(
                 hook=f"Noticed your recent update: {research_data.recent_news[0]}",
                 source="recent_news",
-                source_url=first_source,
-                relevance="Recent company momentum creates timely outreach context.",
+                source_url=primary_url,
+                relevance="Recent momentum creates timely outbound relevance.",
             )
         ]
     if research_data.potential_pain_points:
         return [
             Hook(
-                hook=f"Teams in {research_data.industry} often run into {research_data.potential_pain_points[0]}",
+                hook=f"Teams in {research_data.industry} often tackle {research_data.potential_pain_points[0]}",
                 source="potential_pain_points",
-                source_url=first_source,
-                relevance="Directly addresses a research-identified operational challenge.",
+                source_url=primary_url,
+                relevance="Addresses an observed industry pain point.",
             )
         ]
     return [
         Hook(
-            hook=f"Saw how {research_data.company_name} is positioning in {research_data.industry}.",
+            hook=f"Following {research_data.company_name}'s work in {research_data.industry}.",
             source="company_overview",
-            source_url=first_source,
-            relevance="Grounded in verified company overview research.",
+            source_url=primary_url,
+            relevance="Grounded in verified company profile data.",
         )
     ]
 
 
 def run_hook_extractor(research_data: ResearchData) -> list[Hook]:
-    user_prompt = f"Company Research Data:\n{research_data.model_dump_json(indent=2)}\n\nProvide the JSON array of hooks."
-    result = call_llm_json(SYSTEM_PROMPT, user_prompt)
+    """Extract up to 3 verified personalization hooks from ResearchData."""
+    user_prompt = (
+        f"Company Research Data:\n{research_data.model_dump_json(indent=2)}\n\n"
+        "Return the JSON array of 3 hooks."
+    )
+    raw = call_llm_json(SYSTEM_PROMPT, user_prompt)
 
-    # Model sometimes wraps the array in a dict like {"hooks": [...]}; handle both.
-    if isinstance(result, dict):
-        result = result.get("hooks") or next(iter(result.values()), [])
+    if isinstance(raw, dict):
+        raw = raw.get("hooks") or next(iter(raw.values()), [])
 
     hooks: list[Hook] = []
-    if isinstance(result, list):
-        for item in result:
+    if isinstance(raw, list):
+        for item in raw:
             if not isinstance(item, dict) or not item.get("hook"):
                 continue
             hook_text = str(item.get("hook", "")).strip()
             source_text = str(item.get("source", "research_data")).strip() or "research_data"
-            relevance = str(item.get("relevance", "")).strip() or "Relevant to target company profile."
-            resolved_url = _resolve_hook_source_url(
+            relevance = (
+                str(item.get("relevance", "")).strip()
+                or "Relevant to the company's current priorities."
+            )
+            verified_url = _resolve_hook_source_url(
                 hook_text,
                 source_text,
                 item.get("source_url"),
@@ -130,7 +126,7 @@ def run_hook_extractor(research_data: ResearchData) -> list[Hook]:
                     hook=hook_text,
                     source=source_text,
                     relevance=relevance,
-                    source_url=resolved_url,
+                    source_url=verified_url,
                 )
             )
 
@@ -138,26 +134,14 @@ def run_hook_extractor(research_data: ResearchData) -> list[Hook]:
 
 
 def select_best_hook(hooks: list[Hook], research_data: ResearchData) -> Hook:
-    """
-    Priority order per the original spec: funding news > product launches
-    > new hires > tech stack > industry trends. We approximate this with
-    simple keyword matching over the hook + source text.
-    """
+    """Rank extracted hooks by signal strength: funding > product > hiring > tech stack."""
     if not hooks:
         return _fallback_hooks(research_data)[0]
 
-    priority_keywords = [
-        ["funding", "raised", "series", "seed", "valuation"],
-        ["launch", "released", "shipped", "feature", "product"],
-        ["hire", "hired", "joins", "appointed", "new vp", "new cto", "new ceo"],
-        ["stack", "aws", "shopify", "salesforce", "technology", "tech"],
-    ]
-
-    for keywords in priority_keywords:
+    for keywords in _PRIORITY_BUCKETS:
         for hook in hooks:
-            haystack = f"{hook.hook} {hook.source}".lower()
-            if any(k in haystack for k in keywords):
+            text = f"{hook.hook} {hook.source}".lower()
+            if any(word in text for word in keywords):
                 return hook
 
-    # Fall back to the first hook if nothing matched a priority keyword.
     return hooks[0]

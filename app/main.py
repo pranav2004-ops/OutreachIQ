@@ -37,9 +37,9 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="B2B Sales Agent",
-    description="Multi-agent pipeline that researches a company and generates a "
-    "personalized, self-reviewed cold email.",
+    title="OutreachIQ",
+    description="Multi-agent pipeline that researches a company, scores lead fit, "
+    "and generates a personalized, self-reviewed cold email.",
     version="1.1.0",
     lifespan=lifespan,
 )
@@ -250,7 +250,7 @@ def export_leads_csv(company_name: Optional[str] = Query(default=None)):
     return StreamingResponse(
         iter([buffer.getvalue()]),
         media_type="text/csv",
-        headers={"Content-Disposition": "attachment; filename=generated_emails.csv"},
+        headers={"Content-Disposition": "attachment; filename=outreachiq_emails.csv"},
     )
 
 

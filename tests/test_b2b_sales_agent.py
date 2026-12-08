@@ -1,5 +1,5 @@
 """
-Automated offline test suite for the B2B Sales Agent.
+Automated offline test suite for OutreachIQ.
 Uses mocked Groq/Tavily responses and an isolated temporary SQLite database.
 """
 import io
@@ -71,7 +71,7 @@ def _mock_pipeline_dependencies(monkeypatch, research_calls: list | None = None)
         return text, sources
 
     def fake_llm(system_prompt: str, user_prompt: str, max_retries: int = 2):
-        if "senior business intelligence analyst" in system_prompt:
+        if "B2B market research analyst" in system_prompt:
             # Extract company name from user_prompt
             first_line = user_prompt.splitlines()[0]
             name = first_line.replace("Company Name:", "").strip()
@@ -107,7 +107,7 @@ def _mock_pipeline_dependencies(monkeypatch, research_calls: list | None = None)
                     "relevance": "Technical stack fit.",
                 },
             ]
-        if "senior B2B sales copywriter" in system_prompt:
+        if "B2B outbound copywriter" in system_prompt:
             tone = "professional"
             for line in user_prompt.splitlines():
                 if line.startswith("Requested Tone:"):
@@ -121,8 +121,8 @@ def _mock_pipeline_dependencies(monkeypatch, research_calls: list | None = None)
                     "Open to a 5-min chat next week?"
                 ),
             }
-        if "strict sales email critic" in system_prompt:
-            draft_section = user_prompt.split("Drafted Email:\n", 1)[1].split("\n\nProvide the review", 1)[0]
+        if "strict outbound email reviewer" in system_prompt:
+            draft_section = user_prompt.split("Drafted Email:\n", 1)[1].split("\n\nReturn the review_result", 1)[0]
             draft_json = json.loads(draft_section)
             return {
                 "review_result": "pass",

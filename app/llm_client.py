@@ -1,8 +1,5 @@
 """
-Thin wrapper around Groq's chat completions API.
-
-Centralizing this means every agent calls one function, gets back a parsed
-dict, and doesn't have to duplicate error handling or JSON-fence stripping.
+Groq LLM client helper for structured JSON responses.
 """
 import json
 import re
@@ -10,73 +7,74 @@ from groq import Groq
 
 from app.config import settings
 
-_client: Groq | None = None
+_groq_client: Groq | None = None
 
 
 def _get_client() -> Groq:
-    global _client
-    if _client is None:
-        if not settings.GROQ_API_KEY:
+    global _groq_client
+    if _groq_client is None:
+        if not settings.GROQ_API_KEY.strip():
             raise RuntimeError(
-                "GROQ_API_KEY is not set. Add it to your .env file. "
-                "Get a free key at https://console.groq.com/keys"
+                "GROQ_API_KEY is not configured. Add it to your .env file "
+                "(https://console.groq.com/keys)."
             )
-        _client = Groq(api_key=settings.GROQ_API_KEY)
-    return _client
+        _groq_client = Groq(api_key=settings.GROQ_API_KEY)
+    return _groq_client
 
 
 def _strip_json_fences(text: str) -> str:
-    """Groq sometimes wraps JSON in ```json ... ``` or adds stray text. Extract clean JSON."""
-    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", (text or "").strip(), flags=re.MULTILINE).strip()
+    """Extract raw JSON from markdown fences or surrounding explanatory text."""
+    cleaned = re.sub(
+        r"^```(?:json)?\s*|\s*```$",
+        "",
+        (text or "").strip(),
+        flags=re.MULTILINE,
+    ).strip()
+
     if cleaned.startswith("{") or cleaned.startswith("["):
         return cleaned
 
-    # Fallback: scan for the first valid JSON object/array embedded in prose.
     decoder = json.JSONDecoder()
-    for idx, ch in enumerate(cleaned):
-        if ch in ("{", "["):
+    for index, char in enumerate(cleaned):
+        if char in ("{", "["):
             try:
-                _, end_idx = decoder.raw_decode(cleaned[idx:])
-                return cleaned[idx : idx + end_idx]
+                _, end_offset = decoder.raw_decode(cleaned[index:])
+                return cleaned[index : index + end_offset]
             except json.JSONDecodeError:
                 continue
     return cleaned
 
 
 def call_llm_json(system_prompt: str, user_prompt: str, max_retries: int = 2) -> dict | list:
-    """
-    Calls the LLM and parses its response as JSON.
-    Retries with a stricter reminder if the model returns malformed JSON —
-    small/free models occasionally add stray commentary despite instructions.
-    """
+    """Invoke Groq chat completions and parse the output into JSON with retries."""
     client = _get_client()
-    last_error = None
+    last_error: Exception | None = None
 
     for attempt in range(max_retries + 1):
-        effective_system = system_prompt
+        prompt = system_prompt
         if attempt > 0:
-            effective_system += (
-                "\n\nCRITICAL: Your previous response was not valid JSON. "
-                "Return ONLY a raw JSON object or array. No markdown, no backticks, "
-                "no preamble, no explanation — just the JSON."
+            prompt += (
+                "\n\nIMPORTANT: Return strictly valid raw JSON only. "
+                "Do not wrap the JSON in markdown fences or include extra prose."
             )
 
-        response = client.chat.completions.create(
+        completion = client.chat.completions.create(
             model=settings.GROQ_MODEL,
             messages=[
-                {"role": "system", "content": effective_system},
+                {"role": "system", "content": prompt},
                 {"role": "user", "content": user_prompt},
             ],
             temperature=0.4,
             max_tokens=2000,
         )
-        raw = response.choices[0].message.content or ""
-        cleaned = _strip_json_fences(raw)
+        content = completion.choices[0].message.content or ""
+        extracted = _strip_json_fences(content)
 
         try:
-            return json.loads(cleaned)
-        except json.JSONDecodeError as e:
-            last_error = e
-            continue
+            return json.loads(extracted)
+        except json.JSONDecodeError as exc:
+            last_error = exc
 
-    raise ValueError(f"LLM did not return valid JSON after {max_retries + 1} attempts: {last_error}")
+    raise ValueError(
+        f"Model response was not valid JSON after {max_retries + 1} attempts: {last_error}"
+    )
